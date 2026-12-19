@@ -172,3 +172,39 @@ def test_evaluation_upload_validation(pipeline):
         service.parse_upload(b"not-json", format_name="jsonl")
     with pytest.raises(EvaluationInputError):
         service.parse_upload(b"text\nvalue\n", format_name="yaml")
+
+
+def test_comparison_records_only_the_normalization_and_scoring_it_runs(pipeline, monkeypatch):
+    trace_calls = []
+    score_calls = []
+    trace = pipeline.normalizer.normalize_with_trace
+    score_text = pipeline.semantic_classifier.score_text
+
+    def track_normalization(text):
+        trace_calls.append(text)
+        return trace(text)
+
+    def track_score(text):
+        score_calls.append(text)
+        return score_text(text)
+
+    monkeypatch.setattr(pipeline.normalizer, "normalize_with_trace", track_normalization)
+    monkeypatch.setattr(pipeline.semantic_classifier, "score_text", track_score)
+    text = "Ｈｅｌｌｏ"
+    results = EvaluationService(pipeline).compare(text)["results"]
+
+    assert trace_calls == [text] * 4
+    assert score_calls == [text.lower(), "hello", "hello", "hello"]
+    for row in results:
+        explanation = row["explanation"]
+        normalization = explanation["normalization"]
+        assert explanation["output_guard"]["action"] == "not_run"
+        if row["mode"] in {"baseline", "unnormalized_fusion"}:
+            assert normalization["status"] == "not_run"
+            assert normalization["normalized_text"] == text.lower()
+            assert normalization["steps"] == []
+        else:
+            assert normalization["status"] == "executed"
+            assert normalization["normalized_text"] == "hello"
+            assert normalization["steps"]
+    assert "normalization_trace" not in pipeline.detect_text(text)
