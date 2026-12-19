@@ -1,12 +1,6 @@
-"""决策解释服务：把一次真实的 Pipeline 结果还原成人类可读的决策链。
+"""解释当前请求的检测结果或历史审计摘要。
 
-原则是"解释即证据"：优先消费输入结果中已保存的归一化文本、语义分数
-（semantic_explanation）、规则命中与动作路由结论，只做组装不做二次推理，
-确保解释与真实决策完全一致；仅在证据缺失时（如旧结果或手工构造的
-输入）才补跑归一化/语义评分。
-
-同时提供 ``explain_audit_record``：对历史审计摘要的解释——审计日志只存
-脱敏字段，因此历史解释显式标注 [NOT STORED]，绝不尝试还原原文。
+历史记录通过 explain_audit_record 展示，未保存的原文标为 [NOT STORED]。
 """
 
 from __future__ import annotations
@@ -15,7 +9,7 @@ from typing import Any
 
 
 class DecisionExplanationService:
-    """Build truthful explanations from one live SafeChatPipeline result."""
+    """将规则命中、语义评分、路由动作和输出复检结果整理为分阶段视图。"""
 
     def __init__(self, pipeline: Any) -> None:
         self.pipeline = pipeline
@@ -33,8 +27,9 @@ class DecisionExplanationService:
 
         result 传 None 时自动跑一次 detect_text；传 handle_chat 完整结果时
         自动提取 input_filter/output_filter 并关联 request_id/provider/model。
-        归一化轨迹会重跑一次以获得逐步 steps（生产证据优先用于
-        normalized_text 与语义分数），保证解释与真实决策一致。
+        展示用的 steps 和 adversarial_text 由当前归一化器重新生成。
+        normalized_text 优先取输入检测结果，缺失或为空时取本次归一化结果。
+        复用 semantic_explanation 中的分数，仅在该字段缺失或类型非字典时补算。
         """
         if not isinstance(text, str):
             raise TypeError("text must be a string")

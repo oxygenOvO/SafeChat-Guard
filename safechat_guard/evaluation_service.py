@@ -78,7 +78,7 @@ class EvaluationService:
         }
 
     def compare(self, text: str) -> dict[str, Any]:
-        """同一文本跑全部六种模式（同 run_id），直观对比各组件的贡献。"""
+        """对同一文本运行六种检测模式，用同一 run_id 关联各模式的证据与动作。"""
         run_id = uuid.uuid4().hex
         results = [
             self.analyze(text, mode=mode, run_id=run_id)

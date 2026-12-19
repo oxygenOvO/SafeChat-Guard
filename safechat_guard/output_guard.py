@@ -80,7 +80,7 @@ EXTRA_HIGH_RISK = {
 
 
 class OutputGuard:
-    """Output-side checker for member C."""
+    """检查模型回复中的内容风险和隐私信息，给出输出动作与处理后的文本。"""
 
     def __init__(self, block_threshold: int = 80, sanitize_threshold: int = 40):
         self.block_threshold = block_threshold
@@ -92,7 +92,7 @@ class OutputGuard:
         参数：
             raw_output: 模型原始回复；
             normalized_text: 归一化后的文本（用于高危词匹配）；
-            detections: 输入侧传递下来的检测（如语义命中），与输出侧证据合并评分。
+            detections: Pipeline 对本次待检回复预扫描得到的规则和语义命中。
 
         决策规则：
             风险分 >= block 阈值(80) → 拦截，返回类别化拒绝话术；

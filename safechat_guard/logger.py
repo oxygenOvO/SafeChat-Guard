@@ -1,11 +1,9 @@
 """JSONL 审计日志与统计模块。
 
-审计日志是本系统的"黑匣子"：每次请求按 输入检测 → 模型输出复检 → 最终动作
-三个阶段分别写入事件，事件之间通过 request_id 关联。
+通过 request_id 关联请求摘要和各阶段事件。输入拦截时跳过模型输出复检。
 
 核心安全约束：
-- 所有敏感字段（用户输入、模型原文、脱敏文本、命中词等）在写入前统一
-  替换为占位符（见 SENSITIVE_FIELDS），日志中永远不出现原文与密钥；
+- 写入前递归检查事件中的字段名，将匹配 SENSITIVE_FIELDS 的值替换为占位符；
 - 写入与统计读取共用一把 RLock，保证 ThreadingHTTPServer 多线程下
   JSONL 行完整性；
 - 支持按大小轮转（max_bytes/backup_count）与保留天数清理。
@@ -25,8 +23,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-# 写入日志前需要被脱敏的字段名集合：任何出现在事件里的同名键，
-# 其值都会被替换为固定占位符，确保原文/密钥永不落盘。
+# 新增携带原文或凭据的事件字段时，需同步维护此集合。
 SENSITIVE_FIELDS = {
     "input",
     "input_text",

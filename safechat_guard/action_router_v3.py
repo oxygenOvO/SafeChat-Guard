@@ -186,10 +186,9 @@ class RiskEvidenceExtractorV3:
         *,
         max_distance: int = 36,
     ) -> bool:
-        """判断左右两组词是否存在"局部共现"（任一对词条跨度 <= max_distance）。
+        """两组词中只要有一对命中区间的间隔不超过 max_distance，就判定为局部共现。
 
-        这是 V3 的核心可信度信号：风险实体只有与操作意图/目标临近出现
-        才计为有效证据，避免"隔离段落里的无害词"被误判。
+        间隔按两个区间之间的字符数计算，命中区间相邻或重叠时记为零。
         """
         left_spans = [
             (index, index + len(term))

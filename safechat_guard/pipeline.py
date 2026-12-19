@@ -6,13 +6,12 @@
    对抗归一化 → 关键词/正则/语义三层检测 → V2/V3 动作路由 →
    高风险直接拦截（不调模型）；中风险脱敏改写后重扫复检，
    复检不通过则升级为拦截。
-2. 模型调用：只把脱敏后的消息（及可选的多轮历史）发给 LLM；
+2. 模型调用：输入通过后优先发送复检通过的改写文本，无改写时发送原消息。
    调用失败返回安全的 llm_unavailable 兜底回复（Fail-Closed）。
 3. 输出复检（_filter_output）：OutputGuard 对模型原文再次扫描，
-   拦截或掩码改写后;才把最终文本返回给用户。
+   可直接返回、改写后复检，或拦截并返回安全提示。
 
-全程通过 EventLogger 分阶段写入脱敏审计事件（request_id 关联），
-用户输入、模型原文、最终文本统一脱敏后落盘。
+启用审计时，EventLogger 通过 request_id 关联各阶段事件，按字段名脱敏。
 """
 
 from __future__ import annotations
@@ -178,7 +177,8 @@ class SafeChatPipeline:
             raw_reply_override: 跳过真实模型、直接指定模型原文（仅测试/演示用）；
             persist: 是否写入审计日志；
             history: 可选多轮对话历史（最多保留最近 MAX_HISTORY_TURNS 条），
-                仅包含 user/assistant 消息；历史内容均为已通过双向检测的内容。
+                _normalize_history 校验 user/assistant 角色和非空内容，
+                对历史 user 消息额外执行归一化和规则扫描，移除命中项。
 
         返回包含 input_filter / output_filter / final_action /
         model_forwarded / request_id 等字段的完整结果字典。
@@ -678,7 +678,10 @@ class SafeChatPipeline:
         rule_detections: list,
         semantic_detections: list,
     ) -> tuple[dict, bool]:
-        """动作路由总入口：V2 路由为基础，V3 启用时做证据增强叠加。
+        """输入检测、改写复检和公共接口 route_input 共用的路由流程。
+
+        先由 _route_with_user_overlay_guard 检查用户拦截规则，其余请求通过
+        _route_input 取得 V2 结果。V3 可用时再结合该基础结果评估证据。
 
         返回 (路由结果, 是否使用了降级路径)。V3 路由异常时：
         required=true 返回 Fail-Closed 拦截结果；否则回退 V2 结果。

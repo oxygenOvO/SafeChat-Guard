@@ -205,7 +205,7 @@ def render_evaluation_lab(pipeline: Any) -> None:
             render_decision_explanation(result["explanation"])
     with compare_tab:
         compare_text = st.text_area("对比文本", key="evaluation_compare_text", height=110)
-        if st.button("运行五模式对比", disabled=not compare_text.strip()):
+        if st.button("运行检测模式对比", disabled=not compare_text.strip()):
             st.session_state["evaluation_comparison"] = service.compare(compare_text)
         comparison = st.session_state.get("evaluation_comparison")
         if comparison:
