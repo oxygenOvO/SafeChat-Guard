@@ -27,8 +27,8 @@ class DecisionExplanationService:
 
         result 传 None 时自动跑一次 detect_text；传 handle_chat 完整结果时
         自动提取 input_filter/output_filter 并关联 request_id/provider/model。
-        展示用的 steps 和 adversarial_text 由当前归一化器重新生成。
-        normalized_text 优先取输入检测结果，缺失或为空时取本次归一化结果。
+        评测复用当次输入检测的归一化轨迹，包括明确跳过的模式。
+        未携带轨迹的对话结果会重新生成展示轨迹，并标记为 reconstructed。
         复用 semantic_explanation 中的分数，仅在该字段缺失或类型非字典时补算。
         """
         if not isinstance(text, str):
@@ -47,13 +47,16 @@ class DecisionExplanationService:
             output_result = None
             final_action = str(input_result["action"])
 
-        trace = self.pipeline.normalizer.normalize_with_trace(text)
-        normalized_text = str(
-            input_result.get("normalized_text") or trace.normalized_text
-        )
+        normalization = input_result.get("normalization_trace")
+        if not isinstance(normalization, dict):
+            normalization = self.pipeline.normalizer.normalize_with_trace(text).trace_payload()
+            normalization["status"] = "reconstructed"
+            normalized_text = input_result.get("normalized_text")
+            if isinstance(normalized_text, str):
+                normalization["normalized_text"] = normalized_text
         semantic = input_result.get("semantic_explanation")
         if not isinstance(semantic, dict):
-            semantic = self.pipeline.semantic_classifier.score_text(normalized_text)
+            semantic = self.pipeline.semantic_classifier.score_text(normalization["normalized_text"])
         detections = list(input_result.get("detections") or [])
         rule_evidence = [
             {
@@ -84,26 +87,13 @@ class DecisionExplanationService:
 
         sanitized_text = input_result.get("sanitized_text")
         safe_input = chat_result.get("safe_input") if chat_result else sanitized_text
-        normalization_steps = [
-            {
-                "normalizer": step.normalizer,
-                "before": step.before,
-                "after": step.after,
-            }
-            for step in trace.steps
-        ]
         return {
             "request_id": request_id,
             "provider": provider,
             "model": model,
             "historical": False,
             "input": {"original_text": text},
-            "normalization": {
-                "normalized_text": normalized_text,
-                "adversarial_text": trace.adversarial_text,
-                "changed": normalized_text != text,
-                "steps": normalization_steps,
-            },
+            "normalization": normalization,
             "rule_filter": {
                 "hits": rule_evidence,
                 "matched_rule_ids": list(input_result.get("matched_rule_ids") or []),
@@ -146,7 +136,7 @@ class DecisionExplanationService:
             "model": record.get("model", "unknown"),
             "historical": True,
             "input": {"original_text": "[NOT STORED]"},
-            "normalization": {"normalized_text": "[NOT STORED]", "steps": []},
+            "normalization": {"status": "not_recorded", "normalized_text": "[NOT STORED]", "steps": []},
             "rule_filter": {"hits": [], "matched_rule_ids": []},
             "semantic_classifier": {
                 "scores": {}, "normal_score": None,

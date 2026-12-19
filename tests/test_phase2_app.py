@@ -98,6 +98,22 @@ def test_phase3_policy_and_evaluation_pages_start_without_traceback():
         assert expected in rendered_text(app)
 
 
+def test_evaluation_view_distinguishes_skipped_normalization_from_no_change():
+    app = load_app()
+    click_nav(app, "安全评测")
+    app.text_area(key="evaluation_compare_text").set_value("Ｈｅｌｌｏ")
+    click_nav(app, "运行检测模式对比")
+
+    assert not app.exception
+    notice = "此模式未运行 TextNormalizer"
+    assert notice in rendered_text(app)
+    selector = next(item for item in app.selectbox if item.label == "查看模式解释")
+    selector.select("full_pipeline").run()
+    assert not app.exception
+    assert notice not in rendered_text(app)
+    assert "已规范化" in rendered_text(app)
+
+
 def test_policy_page_uses_clear_filter_and_table_labels():
     app = load_app()
     click_nav(app, "安全策略")

@@ -5,14 +5,14 @@
 
 生产判定不是"取最大概率"这么简单，而是经过一个明确的语义门禁
 （select_risk_prediction）：
-1. top 类别必须是风险类（normal 直接放行）；
+1. top 类别必须是风险类（normal 不产生语义命中，最终动作仍由路由决定）；
 2. top 概率必须超过该类别的独立阈值（category_thresholds）；
 3. top 与 normal 的概率差必须超过最小间隔（min_margin），避免模糊判定；
 4. 命中"安全语境"（如医疗、法律、教育场景）时不产生风险检测，
    防止科普/教学内容被误伤。
 
-模型文件缺失、哈希校验失败或 joblib 未安装时自动降级：
-``score_text`` 返回 loaded=False，规则链路继续运行，不影响可用性。
+模型文件缺失、校验失败或启动试算失败时，分类器标为未就绪：
+``score_text`` 返回 loaded=False。Pipeline 将可选模型降级为规则链路，必需模型不可用时停止初始化。
 """
 
 from __future__ import annotations
@@ -131,9 +131,20 @@ class SemanticClassifier:
             self._error = "model dependency missing: joblib"
         elif self._error is None:
             try:
-                self.model = joblib.load(full_path)
-            except (OSError, ValueError, TypeError) as exc:
+                model = joblib.load(full_path)
+            except Exception as exc:
                 self._error = f"model load failed: {type(exc).__name__}"
+            else:
+                try:
+                    expected = len(model.classes_)
+                    [probabilities] = model.predict_proba(["今天是个晴天。"])
+                    if (not expected or len(probabilities) != expected
+                            or not all(0.0 <= float(value) <= 1.0 for value in probabilities)):
+                        raise ValueError("invalid semantic probability vector")
+                except Exception as exc:
+                    self._error = f"model inference check failed: {type(exc).__name__}"
+                else:
+                    self.model = model
 
         self.category_to_score = {
             "porn": 85,
@@ -171,7 +182,7 @@ class SemanticClassifier:
         )
 
     def status(self) -> dict[str, Any]:
-        """返回模型加载状态、哈希校验结果、类别阈值等运行时元数据。"""
+        """返回模型加载及启动试算结果、哈希校验和类别阈值。"""
         return {
             "enabled": self.model is not None,
             "loaded": self.model is not None,
