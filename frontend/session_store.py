@@ -150,7 +150,7 @@ class ChatSessionStore:
 
     @staticmethod
     def _sanitize_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """消息白名单清洗：仅保留 user/assistant 消息及脱敏展示结果，截断到上限。"""
+        """消息白名单清洗：仅保留 user/assistant 消息及脱敏展示结果，按单会话消息上限保留最近的消息。"""
         safe = []
         for item in messages[-MAX_MESSAGES_PER_SESSION:]:
             if not isinstance(item, dict):
@@ -167,7 +167,7 @@ class ChatSessionStore:
         return safe
 
     def _read(self) -> dict[str, Any]:
-        """读取存储文件；缺失/损坏/格式非法降级为空存储，超量时裁剪最旧会话。"""
+        """读取存储文件；缺失/损坏/格式非法降级为空存储，超限时保留最近更新的会话。"""
         if not self.path.exists():
             return {"version": 1, "sessions": []}
         try:

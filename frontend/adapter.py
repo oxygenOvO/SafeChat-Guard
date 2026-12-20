@@ -2,7 +2,7 @@
 
 设计约束（安全边界）：
 - 最终安全结论以 Pipeline ``handle_chat`` 的公共结果为准，
-  适配层只做投影与汇总；
+  适配层仅负责提取展示字段并汇总检测结果；
 - 模型原始输出不进入视图模型（model_response 只保留状态描述，
   model_output_hidden 固定为 True），避免风险原文传到前端；
 - 本地记录（record）与日志同样只保存 [REDACTED] 占位。

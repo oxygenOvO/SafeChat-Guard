@@ -111,7 +111,7 @@ def render_policy_center(pipeline: Any) -> None:
     page_intro(
         "SECURITY / POLICY",
         "安全策略中心",
-        "从候选校验到版本回滚，所有操作复用当前规则 overlay 与原子发布链。",
+        "从候选规则校验到版本回滚，均通过统一的用户规则管理服务处理，规则变更采用事务机制。",
         pills=(("默认只读" if not service.writes_enabled else "写操作已启用", "warning"),),
     )
     if not service.writes_enabled:
