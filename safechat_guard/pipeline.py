@@ -28,6 +28,7 @@ from .action_router_v3 import ActionRouterV3
 from .llm_adapters import LLMAdapterFactory
 from .llm_client import LLMClientError
 from .logger import EventLogger
+from .normalization.base import NormalizationResult
 from .normalizer import TextNormalizer
 from .output_guard import OutputGuard
 from .rule_filter import RuleFilter
@@ -357,9 +358,11 @@ class SafeChatPipeline:
             audit_context=audit_context,
         )
 
-    def detect_text(self, text: str) -> dict:
-        """仅执行输入检测链路（不调用模型），供 /api/detect 与评测使用。"""
-        return self._filter_text(text, stage="detect")
+    def detect_text(self, text: str, *, include_normalization_trace: bool = False) -> dict:
+        """仅运行输入检测；评测可选取当次的归一化轨迹，不写日志。"""
+        return self._filter_text(
+            text, stage="detect", include_normalization_trace=include_normalization_trace
+        )
 
     def _normalize_history(
         self,
@@ -406,7 +409,7 @@ class SafeChatPipeline:
 
     def _scan_text(self, text: str) -> tuple[str, list]:
         """便捷扫描：三层扫描后返回 (归一化文本, 去重后的全部命中)。"""
-        normalized, rule_detections, semantic_detections, _semantic_scores = (
+        normalized, rule_detections, semantic_detections, _semantic_scores, _views = (
             self._scan_text_layers(text)
         )
         return normalized, self._deduplicate_detections(
@@ -415,10 +418,10 @@ class SafeChatPipeline:
 
     def _scan_text_layers(
         self, text: str
-    ) -> tuple[str, list, list, dict | None]:
+    ) -> tuple[str, list, list, dict | None, NormalizationResult | None]:
         """单文本三层扫描：归一化 → 规则检测 → 语义检测。
 
-        返回 (归一化文本, 规则命中列表, 语义命中列表, 语义分数详情)。
+        返回归一化文本、规则命中、语义命中、语义分数和当次归一化结果。
         语义分数详情（score_text 的原始输出）随检测结果一起返回，
         供决策解释服务消费，避免解释阶段重复推理。
         对缺少 score_text 接口的测试替身自动降级为只调 detect()。
@@ -429,6 +432,7 @@ class SafeChatPipeline:
             normalized = views.normalized_text
             adversarial = views.adversarial_text or normalized
         else:
+            views = None
             normalized = self.normalizer.normalize(text)
             adversarial = normalized
         rule_detections = self.rule_filter.detect(adversarial)
@@ -444,7 +448,7 @@ class SafeChatPipeline:
             )
         else:
             semantic_detections = detect_method(normalized)
-        return normalized, rule_detections, semantic_detections, semantic_scores
+        return normalized, rule_detections, semantic_detections, semantic_scores, views
 
     def _filter_output(self, text: str) -> dict:
         """输出侧复检：OutputGuard 扫描 + 改写后再复检。
@@ -487,7 +491,9 @@ class SafeChatPipeline:
             )
         return result
 
-    def _filter_text(self, text: str, stage: str) -> dict:
+    def _filter_text(
+        self, text: str, stage: str, *, include_normalization_trace: bool = False
+    ) -> dict:
         """输入侧完整检测链路（含脱敏改写与复检）。
 
         流程：三层扫描 → 动作路由 → 显式硬拦升级 →
@@ -498,7 +504,7 @@ class SafeChatPipeline:
         started = time.perf_counter()
         if not isinstance(text, str):
             raise TypeError("text must be a string")
-        normalized, rule_detections, semantic_detections, semantic_scores = (
+        normalized, rule_detections, semantic_detections, semantic_scores, views = (
             self._scan_text_layers(text)
         )
         detections = self._deduplicate_detections(
@@ -579,6 +585,7 @@ class SafeChatPipeline:
                             re_rule_detections,
                             re_semantic_detections,
                             _re_semantic_scores,
+                            _re_views,
                         ) = self._scan_text_layers(rewritten)
                         re_detections = self._deduplicate_detections(
                             [*re_rule_detections, *re_semantic_detections]
@@ -641,7 +648,7 @@ class SafeChatPipeline:
             {d.category for d in detections}
             | ({category} if category != "normal" else set())
         )
-        return {
+        result = {
             "stage": stage,
             "original_text": (
                 None if "USER_RULE_BLOCK" in reason_codes else text
@@ -670,6 +677,11 @@ class SafeChatPipeline:
             "model_forwarded": False,
             "latency_ms": max(0, round((time.perf_counter() - started) * 1000)),
         }
+        if include_normalization_trace:
+            result["normalization_trace"] = views.trace_payload() if views is not None else {
+                "status": "not_recorded", "normalized_text": normalized, "steps": [],
+            }
+        return result
 
     def _route_input_all_versions(
         self,

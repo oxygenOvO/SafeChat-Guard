@@ -32,6 +32,11 @@ class FixedProbabilityModel:
         return [[0.20, 0.35, 0.15, 0.15, 0.15] for _ in texts]
 
 
+class NonPredictingModel(FixedProbabilityModel):
+    def predict_proba(self, texts):
+        raise AttributeError("prediction unavailable after load")
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -190,3 +195,25 @@ def test_model_hash_mismatch_refuses_to_enable(tmp_path):
     assert status["error"] == "model sha256 mismatch"
     assert status["model_sha256_actual"] == _sha256(model_path)
     assert status["model_sha256_verified"] is False
+
+
+def test_loadable_but_unusable_model_does_not_report_ready(tmp_path):
+    model_path = tmp_path / "cannot_predict.joblib"
+    joblib.dump(NonPredictingModel(), model_path)
+    config_path = _write_runtime_config(tmp_path, model_path)
+
+    with pytest.warns(RuntimeWarning, match="model inference check failed"):
+        pipeline = SafeChatPipeline(
+            _pipeline_config(config_path, required=False),
+            project_root=PROJECT_ROOT,
+        )
+    status = pipeline.semantic_classifier.status()
+    assert status["loaded"] is False
+    assert status["model_sha256_verified"] is True
+    assert status["error"] == "model inference check failed: AttributeError"
+    assert pipeline.detect_text("今天是个晴天。")["action"] == "pass"
+    with pytest.raises(RuntimeError, match="model inference check failed"):
+        SafeChatPipeline(
+            _pipeline_config(config_path, required=True),
+            project_root=PROJECT_ROOT,
+        )

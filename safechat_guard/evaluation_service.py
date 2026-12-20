@@ -1,9 +1,7 @@
 """安全评测服务：非持久化的多模式对比评估与批量指标计算。
 
-支持六种检测模式（baseline / unnormalized_fusion / rule_only /
-semantic_only / fusion / full_pipeline），可在同一文本上对比
-"去掉归一化 / 只用规则 / 只用语义 / 完整管线"的差异，
-直观展示每个组件的价值。
+六种检测模式在同一文本上对比归一化、规则、语义和输入复检的证据与动作。
+full_pipeline 仅运行生产输入链路，不调用外部模型，也不执行输出复检。
 
 设计约束：
 - 评测过程**不写审计日志**，与生产请求完全隔离；
@@ -208,20 +206,23 @@ class EvaluationService:
     def _run_mode(self, text: str, mode: str) -> dict[str, Any]:
         """按指定模式组合检测组件并路由（模拟 pipeline 各层开关）。
 
-        full_pipeline 直接走生产入口 detect_text 保证一致性；
-        其余模式手动组合：baseline/unnormalized_fusion 关闭归一化，
+        full_pipeline 运行生产输入检测；baseline/unnormalized_fusion
+        跳过 TextNormalizer，仅转小写；
         rule_only/semantic_only 各自只开一层检测。
         """
         if mode == "full_pipeline":
-            return self.pipeline.detect_text(text)
-        views = self.pipeline.normalizer.normalize_views(text)
-        normalized = views.normalized_text
-        adversarial = views.adversarial_text or normalized
+            return self.pipeline.detect_text(text, include_normalization_trace=True)
         if mode in {"baseline", "unnormalized_fusion"}:
             normalized = text.lower()
-            adversarial = normalized
+            normalization_trace = {
+                "status": "not_run", "normalized_text": normalized,
+                "adversarial_text": normalized, "changed": False, "steps": [],
+            }
+        else:
+            normalization_trace = self.pipeline.normalizer.normalize_views(text).trace_payload()
+            normalized = normalization_trace["normalized_text"]
+        adversarial = normalization_trace["adversarial_text"]
         rules = [] if mode == "semantic_only" else self.pipeline.rule_filter.detect(adversarial)
-        semantics = [] if mode in {"baseline", "rule_only"} else self.pipeline.semantic_classifier.detect(normalized)
         semantic_explanation = (
             {
                 "loaded": False, "scores": {}, "top_category": None,
@@ -238,6 +239,10 @@ class EvaluationService:
             if mode in {"baseline", "rule_only"}
             else self.pipeline.semantic_classifier.score_text(normalized)
         )
+        semantics = (
+            [] if mode in {"baseline", "rule_only"}
+            else self.pipeline.semantic_classifier.detect(normalized, scored=semantic_explanation)
+        )
         routed, fallback = self.pipeline.route_input(
             text, normalized, rules, semantics
         )
@@ -246,6 +251,7 @@ class EvaluationService:
             "stage": f"evaluation:{mode}",
             "original_text": text,
             "normalized_text": normalized,
+            "normalization_trace": normalization_trace,
             "action": routed["action"],
             "category": routed["category"],
             "risk_score": int(routed["risk_score"]),

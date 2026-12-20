@@ -7,7 +7,7 @@
    银行卡、链接、IP、微信号、QQ、地址等替换为 ``[手机号]`` 等占位符；
 2. 高危词检测（detect_extra_high_risk）：对去空白压缩后的文本匹配
    EXTRA_HIGH_RISK 词库，命中即 90 分高风险；
-3. 结合输入检测传入的 detections，按 80/40 双阈值决策：
+3. 合并 Pipeline 对本次模型回复预扫描得到的规则与语义命中，按默认 80/40 双阈值决策：
    - risk_score >= block_threshold(80) → block，返回类别化拒绝话术；
    - risk_score >= sanitize_threshold(40) 或存在隐私掩码 → sanitize，
      把具体违禁词替换为 ``[已过滤:类别]``；无具体可替换词时退回通用安全提示；

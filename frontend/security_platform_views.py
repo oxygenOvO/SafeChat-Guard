@@ -33,9 +33,20 @@ def render_decision_explanation(
     router = explanation.get("action_router", {})
     sanitizer = explanation.get("sanitizer", {})
     output = explanation.get("output_guard", {})
+    normalization_status = normalization.get("status")
+    if normalization_status == "not_run":
+        normalization_tone, normalization_label = "not_run", "未执行"
+    elif normalization_status == "not_recorded":
+        normalization_tone, normalization_label = "not_run", "未记录"
+    elif normalization_status == "reconstructed":
+        normalization_tone, normalization_label = "blue", "展示轨迹（复算）"
+    elif normalization.get("changed"):
+        normalization_tone, normalization_label = "sanitize", "已规范化"
+    else:
+        normalization_tone, normalization_label = "pass", "无需变更"
     stage_rows = (
         ("01", "输入", "blue", f"Request · {explanation.get('request_id', '—')}"),
-        ("02", "TextNormalizer", "pass" if not normalization.get("changed") else "sanitize", "已规范化" if normalization.get("changed") else "无需变更"),
+        ("02", "TextNormalizer", normalization_tone, normalization_label),
         ("03", "RuleFilter", "block" if rule_filter.get("hits") else "pass", f"{len(rule_filter.get('hits') or [])} 条证据"),
         ("04", "SemanticClassifier", "pass" if not semantic.get("selected_category") else "sanitize", str(semantic.get("top_category") or "未加载")),
         ("05", "Router / Sanitizer", str(router.get("action") or "not_run"), ACTION_LABELS.get(str(router.get("action")), str(router.get("action")))),
@@ -51,6 +62,10 @@ def render_decision_explanation(
     with left:
         st.markdown("**输入与规范化**")
         st.code(str(explanation.get("input", {}).get("original_text", "[NOT STORED]")), language=None)
+        if normalization_status == "not_run":
+            st.caption("此模式未运行 TextNormalizer；下方是转小写后用于检测的文本。")
+        elif normalization_status == "reconstructed":
+            st.caption("逐步轨迹由当前归一化器复算，仅用于展示。")
         st.code(str(normalization.get("normalized_text", "[NOT STORED]")), language=None)
         if normalization.get("steps"):
             st.dataframe(pd.DataFrame(normalization["steps"]), use_container_width=True, hide_index=True)
@@ -62,7 +77,7 @@ def render_decision_explanation(
         if rule_filter.get("matched_rule_ids"):
             st.caption("Rule ID：" + ", ".join(rule_filter["matched_rule_ids"]))
     with right:
-        st.markdown("**语义真实得分**")
+        st.markdown("**语义分类得分**")
         scores = semantic.get("scores") or {}
         if scores:
             for label, score in sorted(scores.items(), key=lambda item: item[1], reverse=True):
@@ -80,7 +95,7 @@ def render_decision_explanation(
             st.caption(str(semantic.get("note") or semantic.get("error") or "语义模型未提供分数。"))
         st.markdown("**路由与安全处理**")
         st.write(
-            f"最终风险：{router.get('risk_level', '—')} / {router.get('risk_score', 0)} · "
+            f"输入路由风险：{router.get('risk_level', '—')} / {router.get('risk_score', 0)} · "
             f"动作：{ACTION_LABELS.get(str(router.get('action')), router.get('action', '—'))}"
         )
         if sanitizer.get("called"):
@@ -188,7 +203,7 @@ def render_evaluation_lab(pipeline: Any) -> None:
     page_intro(
         "SECURITY / EVALUATION",
         "安全评测实验室",
-        "以隔离运行验证规则、语义与融合能力；不调用外部模型，不写入生产审计。",
+        "比较各模式的输入检测证据与动作；不调用外部模型、不执行输出复检，也不写入生产审计。",
         pills=(("Evaluation 隔离", "success"), ("LLM 不调用", "purple")),
     )
     single_tab, compare_tab, batch_tab = st.tabs(["单文本分析", "检测能力对比", "批量评测"])
