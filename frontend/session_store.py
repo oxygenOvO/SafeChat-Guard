@@ -1,4 +1,4 @@
-"""本地聊天会话持久化（产品版会话管理的数据层）。
+"""本地聊天会话持久化（会话管理的数据层）。
 
 所有会话保存在单个被 Git 忽略的 JSON 文件（``data/runtime/chat_sessions.json``）
 中，对话记录因此不会进入版本库，也不会进入脱敏审计日志。
@@ -9,8 +9,8 @@
 - 消息白名单清洗：只持久化 user/assistant 消息及其脱敏后的展示结果，
   非法条目直接丢弃；
 - 容量上限：最多 MAX_SESSIONS 个会话、单会话 MAX_MESSAGES_PER_SESSION 条消息；
-- 原子写入（临时文件 + fsync + os.replace），文件损坏/格式非法时
-  自动降级为空存储，保证前端永不因历史文件而崩溃。
+- 原子写入（临时文件 + fsync + os.replace）；文件损坏/格式非法时
+  改用空存储继续运行，避免前端因历史文件无法启动。
 """
 
 from __future__ import annotations

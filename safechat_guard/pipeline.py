@@ -1,4 +1,4 @@
-"""SafeChatPipeline——系统的主流程编排器。
+"""SafeChatPipeline——对话安全检测与处置的主流程。
 
 一次完整的对话请求（handle_chat）依次经过：
 
@@ -171,7 +171,7 @@ class SafeChatPipeline:
         persist: bool = True,
         history: list[dict[str, str]] | None = None,
     ) -> dict:
-        """安全对话的唯一公共入口。
+        """安全对话的公共入口。
 
         参数：
             message: 用户本轮输入（将经过完整输入检测链路）；
@@ -811,8 +811,8 @@ class SafeChatPipeline:
         """V2 时代的显式硬拦兼容判定。
 
         当路由动作为 sanitize，但存在关键词/正则来源、分数达到 block 阈值的
-        高危命中（且不是语义证据触发）时，升级为硬拦截——保证历史版本中
-        "高分关键词必须拦"的语义在 V3 叠加下不被削弱。
+        高危命中（且不是语义证据触发）时，升级为硬拦截——使历史版本中
+        "高分关键词必须拦"的语义在 V3 叠加下仍然成立。
         """
         return (
             routed["action"] == "sanitize"
@@ -988,7 +988,7 @@ class SafeChatPipeline:
         """请求收尾：补齐公共字段并写入 request_summary 汇总审计事件。
 
         request_summary 是统计服务（stats/daily_stats/管理页总览）的
-        唯一数据源：每条持久化请求恰好对应一条汇总，包含最终动作、
+        数据来源：每条持久化请求对应一条汇总，包含最终动作、
         风险类别/等级/分数、是否调模型、是否脱敏、耗时等聚合字段。
         """
         result["latency_ms"] = max(
