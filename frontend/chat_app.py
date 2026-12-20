@@ -1,4 +1,4 @@
-"""SafeChat-Guard 产品版安全对话页。
+"""SafeChat-Guard 安全对话页。
 
 本模块是用户直接接触的对话界面，职责：
 - 多轮安全对话：每轮把最近 20 条会话历史与脱敏后的新消息一起交给
@@ -8,7 +8,7 @@
 - 会话管理：侧边栏支持新建/切换/删除本地持久化会话
   （存储见 session_store.py），重启后自动恢复最近会话；
 - 模型切换：侧边栏在已启用的 Provider 之间即时切换，
-  未配置密钥的真实 Provider 给出友好提示而不崩溃。
+  未配置密钥的真实 Provider 显示配置提示，不发起请求。
 """
 
 from __future__ import annotations
@@ -167,7 +167,7 @@ def render_session_sidebar(store: ChatSessionStore, selected: str) -> None:
 
 
 def friendly_error(exc: Exception) -> str:
-    """把底层异常转换为用户可读的友好提示（超时/配置/通用三类）。"""
+    """把底层异常转换为用户可读的提示（超时/配置/通用三类）。"""
     name = type(exc).__name__.lower()
     message = str(exc).lower()
     if "timeout" in name or "timeout" in message:
@@ -225,7 +225,7 @@ def render_chat() -> None:
 
     发送流程：取最近 20 条会话历史 → 调用 adapter.analyze（内含完整
     安全链路）→ 渲染回复与安全印记 → 追加到会话并持久化。
-    未配置密钥的真实 Provider 给出友好提示且不发起请求。
+    未配置密钥的真实 Provider 显示配置提示，不发起请求。
     """
     config = load_config()
     registry_snapshot = get_model_registry().snapshot()
