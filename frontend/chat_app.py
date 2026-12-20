@@ -3,7 +3,7 @@
 本模块是用户直接接触的对话界面，职责：
 - 多轮安全对话：每轮把最近 20 条会话历史与脱敏后的新消息一起交给
   Pipeline（frontend/adapter.py → pipeline.handle_chat）；
-- 检测结论可视化：每条助手回复附带"输入检测/输出检测"安全印记，
+- 检测结论可视化：每条助手回复附带"输入检测/输出检测"状态标识，
   展开可查看风险类别、是否调用模型、决策解释链；
 - 会话管理：侧边栏支持新建/切换/删除本地持久化会话
   （存储见 session_store.py），重启后自动恢复最近会话；
@@ -178,7 +178,7 @@ def friendly_error(exc: Exception) -> str:
 
 
 def render_security_seal(result: dict[str, Any]) -> None:
-    """渲染"输入检测/输出检测"安全印记条 + 可展开的安全详情（含决策解释）。"""
+    """渲染"输入检测/输出检测"状态栏及可展开的安全详情（含决策解释）。"""
     input_action = result.get("action", "block")
     output_action = result.get("output_action", "not_run")
     css_action = result.get("final_action", "block")
@@ -213,7 +213,7 @@ def render_security_seal(result: dict[str, Any]) -> None:
 
 
 def render_message(message: dict[str, Any]) -> None:
-    """渲染单条聊天消息；assistant 消息附带安全印记（若结果存在）。"""
+    """渲染单条聊天消息；assistant 消息附带安全检测状态（若结果存在）。"""
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
         if message.get("result"):
@@ -224,7 +224,7 @@ def render_chat() -> None:
     """安全对话页主渲染：模型选择 → 会话侧边栏 → 历史消息 → 输入与发送。
 
     发送流程：取最近 20 条会话历史 → 调用 adapter.analyze（内含完整
-    安全链路）→ 渲染回复与安全印记 → 追加到会话并持久化。
+    安全链路）→ 渲染回复与安全检测状态 → 追加到会话并持久化。
     未配置密钥的真实 Provider 显示配置提示，不发起请求。
     """
     config = load_config()

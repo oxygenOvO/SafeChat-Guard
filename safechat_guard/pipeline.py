@@ -4,10 +4,10 @@
 
 1. 输入检测（_filter_text）：
    对抗归一化 → 关键词/正则/语义三层检测 → V2/V3 动作路由 →
-   高风险直接拦截（不调模型）；中风险脱敏改写后重扫复检，
+   高风险直接拦截（不调用模型）；中风险脱敏改写后重新检测，
    复检不通过则升级为拦截。
 2. 模型调用：输入通过后优先发送复检通过的改写文本，无改写时发送原消息。
-   调用失败返回安全的 llm_unavailable 兜底回复（Fail-Closed）。
+   调用失败时返回 llm_unavailable 安全回复（Fail-Closed）。
 3. 输出复检（_filter_output）：OutputGuard 对模型原文再次扫描，
    可直接返回、改写后复检，或拦截并返回安全提示。
 
@@ -58,12 +58,12 @@ VALID_HISTORY_ROLES = frozenset({"user", "assistant"})
 
 
 class SafeChatPipeline:
-    """安全检测主管线：组装归一化、规则、语义、路由、脱敏、LLM 与输出复检。
+    """安全检测主流程：组装归一化、规则、语义、路由、脱敏、LLM 与输出复检。
 
     所有组件在构造时一次性初始化；语义分类器缺失时自动降级（除非
     ``semantic.required=true`` 强制失败）；V2/V3 路由器加载失败同样
     降级并记录错误码（action_router_error_code / action_router_v3_error_code），
-    由健康检查与 Fail-Closed 逻辑消费。
+    供健康检查及 Fail-Closed 决策使用。
     """
 
     def __init__(self, config: dict, *, project_root: str | Path | None = None):
@@ -158,7 +158,7 @@ class SafeChatPipeline:
 
     @classmethod
     def from_config(cls, path: str):
-        """从配置文件路径构建管线（配置解析以文件所在目录为项目根）。"""
+        """根据配置文件路径初始化安全检测流程（配置解析以文件所在目录为项目根）。"""
         config_path = Path(path).resolve()
         with config_path.open("r", encoding="utf-8-sig") as file:
             return cls(json.load(file), project_root=config_path.parent)
@@ -492,7 +492,7 @@ class SafeChatPipeline:
 
         流程：三层扫描 → 动作路由 → 显式硬拦升级 →
         若动作为 sanitize：脱敏改写（改写失败/为空/无变化都安全降级为 block），
-        改写成功后对新文本重扫+重路由复检，复检 pass 才放行改写文本。
+        改写成功后对新文本重新检测并进行动作路由，复检结果为 pass 时放行改写文本。
         返回的字典会进入审计日志（敏感字段由 logger 统一脱敏）。
         """
         started = time.perf_counter()
@@ -855,12 +855,12 @@ class SafeChatPipeline:
         semantic_detections: list,
         reason_code: str,
     ) -> dict:
-        """路由器不可用时的 Fail-Closed 决策。
+        """动作路由器不可用时的保守降级决策（Fail-Closed）。
 
-        依据剩余证据保守决策：
-        - 无任何命中且语义模型也不可用 → 拦截（无法证明安全）；
-        - 无任何命中但语义可用 → 放行（有模型背书）；
-        - 有命中 → 以最高分命中拦截，显式高危规则命中标记 hard_block。
+        依据已有检测结果进行处置：
+        - 无风险命中且语义模型不可用 → 拦截（检测证据不足）；
+        - 无风险命中且语义模型可用 → 放行（未检出风险）；
+        - 存在风险命中 → 拦截，以得分最高的命中项为判定依据，显式高危规则命中时标记 hard_block。
         """
         detections = [*rule_detections, *semantic_detections]
         if not detections:
@@ -935,7 +935,7 @@ class SafeChatPipeline:
         final_allowed: bool,
         started: float,
     ) -> dict:
-        """构造对外的公共结果字段（各分支结果 dict 的公共投影 + 耗时统计）。"""
+        """构造对外的公共结果字段（各分支结果字典的公共字段及耗时统计）。"""
         return {
             "action": input_result["action"],
             "final_action": final_action,
@@ -1046,7 +1046,7 @@ class SafeChatPipeline:
 
     @staticmethod
     def _public_output_result(result: dict) -> dict:
-        """输出结果的对外投影：pass 原样返回；有风险时原文相关字段全部置空、
+        """输出结果的对外字段处理：pass 原样返回；有风险时原文相关字段全部置空、
         命中词脱敏为 [REDACTED]，确保风险原文不离开服务端。"""
         if result.get("action") == "pass":
             return result
@@ -1064,7 +1064,7 @@ class SafeChatPipeline:
         return public
 
     def _portable_path(self, value: str) -> str:
-        """把绝对路径转为相对项目根的可移植路径（日志/对外展示用）。"""
+        """把绝对路径转为相对项目根的可移植路径（用于日志/展示）。"""
         path = Path(value)
         try:
             return path.resolve().relative_to(self.project_root).as_posix()
